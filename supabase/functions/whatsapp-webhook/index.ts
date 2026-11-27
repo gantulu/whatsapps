@@ -1,4 +1,4 @@
-import { createClient } from "npm:@supabase/supabase-js@2";
+import { createClient } from "npm:@supabase/supabase-js@2.119.2";
 import { getSupabaseSecretKey, jsonResponse } from "../_shared/http.ts";
 
 type JsonObject = Record<string, unknown>;
