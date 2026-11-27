@@ -7,7 +7,7 @@ export type ApiError = {
 export function jsonResponse(
   data: unknown,
   status = 200,
-  requestId = crypto.randomUUID(),
+  requestId: string = crypto.randomUUID(),
 ): Response {
   return Response.json(
     {
@@ -31,7 +31,7 @@ export function errorResponse(
   code: string,
   message: string,
   details: unknown[] = [],
-  requestId = crypto.randomUUID(),
+  requestId: string = crypto.randomUUID(),
 ): Response {
   return Response.json(
     {
