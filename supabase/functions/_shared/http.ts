@@ -63,8 +63,9 @@ export function jsonError(
   code: string,
   message: string,
   details: unknown[] = [],
+  requestId = getRequestId(request),
 ): Response {
-  return errorResponse(status, code, message, details, getRequestId(request));
+  return errorResponse(status, code, message, details, requestId);
 }
 
 export function readBearerToken(request: Request): string | null {
