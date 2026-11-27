@@ -215,8 +215,6 @@ Deno.serve(async (request: Request) => {
         const contacts = asArray(value.contacts);
         const messages = asArray(value.messages);
         const statuses = asArray(value.statuses);
-        const entryTimestamp = unixTimestamp(entry.time);
-
         for (const rawMessage of messages) {
           const message = asObject(rawMessage);
           if (!message) continue;
