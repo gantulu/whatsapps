@@ -81,8 +81,33 @@ async function storeEvent(
   });
 
   if (!error) return true;
-  if (error.code === "23505") return false;
-  throw error;
+  if (error.code !== "23505") throw error;
+
+  // A previous delivery may have failed after the event was recorded.
+  // Reprocess anything not marked as processed; downstream writes are idempotent.
+  const { data: existing, error: lookupError } = await admin
+    .from("wa_webhook_events")
+    .select("processing_status")
+    .eq("event_key", eventKey)
+    .maybeSingle();
+
+  if (lookupError) throw lookupError;
+  return existing?.processing_status !== "processed";
+}
+
+async function markEvent(
+  admin: ReturnType<typeof supabaseAdmin>,
+  eventKey: string,
+  status: "processed" | "failed",
+  error?: unknown,
+): Promise<void> {
+  await admin.from("wa_webhook_events").update({
+    processing_status: status,
+    processing_error: status === "failed"
+      ? { message: error instanceof Error ? error.message : "Webhook event processing failed" }
+      : null,
+    processed_at: status === "processed" ? new Date().toISOString() : null,
+  }).eq("event_key", eventKey);
 }
 
 async function processInbound(
@@ -118,57 +143,26 @@ async function processInbound(
   });
 
   if (error && error.code !== "23505") throw error;
-  if (!error) {
-    await admin.from("wa_messages")
-      .update({ processing_status: "processed" })
-      .eq("meta_message_id", metaMessageId);
-  }
+  await admin.from("wa_messages")
+    .update({ processing_status: "processed" })
+    .eq("meta_message_id", metaMessageId);
 }
-
-const DELIVERY_RANK: Record<string, number> = {
-  pending: 0,
-  sent: 1,
-  delivered: 2,
-  read: 3,
-  failed: 4,
-};
 
 async function processStatus(
   admin: ReturnType<typeof supabaseAdmin>,
   status: JsonObject,
 ): Promise<void> {
   if (typeof status.id !== "string" || typeof status.status !== "string") return;
+  if (!["sent", "delivered", "read", "failed"].includes(status.status)) return;
 
-  const nextStatus = status.status;
-  if (!["sent", "delivered", "read", "failed"].includes(nextStatus)) return;
+  const { error } = await admin.rpc("apply_message_delivery_status", {
+    p_meta_message_id: status.id,
+    p_status: status.status,
+    p_meta_event_at: unixTimestamp(status.timestamp),
+    p_errors: status.errors ?? null,
+  });
 
-  const { data: message, error } = await admin.from("wa_messages")
-    .select("id, delivery_status, delivery_history")
-    .eq("meta_message_id", status.id)
-    .maybeSingle();
-
-  if (error || !message) return;
-
-  const currentRank = DELIVERY_RANK[message.delivery_status] ?? -1;
-  const nextRank = DELIVERY_RANK[nextStatus] ?? -1;
-  const history = Array.isArray(message.delivery_history) ? message.delivery_history : [];
-  const nextHistory = [
-    ...history,
-    {
-      status: nextStatus,
-      meta_event_at: unixTimestamp(status.timestamp),
-      received_at: new Date().toISOString(),
-      errors: status.errors ?? null,
-    },
-  ];
-
-  const update: JsonObject = { delivery_history: nextHistory };
-  if (nextRank > currentRank) {
-    update.delivery_status = nextStatus;
-    update.delivery_error = nextStatus === "failed" ? (status.errors ?? null) : null;
-  }
-
-  await admin.from("wa_messages").update(update).eq("id", message.id);
+  if (error) throw error;
 }
 
 Deno.serve(async (request: Request) => {
@@ -224,8 +218,15 @@ Deno.serve(async (request: Request) => {
           const eventKey = eventKeyForMessage(message);
           if (!eventKey) continue;
 
-          const isNew = await storeEvent(admin, eventKey, "message.inbound", message, unixTimestamp(message.timestamp) ?? entryTimestamp);
-          if (isNew) await processInbound(admin, message, contacts);
+          const shouldProcess = await storeEvent(admin, eventKey, "message.inbound", message, unixTimestamp(message.timestamp) ?? entryTimestamp);
+          if (!shouldProcess) continue;
+          try {
+            await processInbound(admin, message, contacts);
+            await markEvent(admin, eventKey, "processed");
+          } catch (error) {
+            await markEvent(admin, eventKey, "failed", error);
+            throw error;
+          }
         }
 
         for (const rawStatus of statuses) {
@@ -234,8 +235,15 @@ Deno.serve(async (request: Request) => {
           const eventKey = eventKeyForStatus(status);
           if (!eventKey) continue;
 
-          const isNew = await storeEvent(admin, eventKey, "message.status", status, unixTimestamp(status.timestamp) ?? entryTimestamp);
-          if (isNew) await processStatus(admin, status);
+          const shouldProcess = await storeEvent(admin, eventKey, "message.status", status, unixTimestamp(status.timestamp) ?? entryTimestamp);
+          if (!shouldProcess) continue;
+          try {
+            await processStatus(admin, status);
+            await markEvent(admin, eventKey, "processed");
+          } catch (error) {
+            await markEvent(admin, eventKey, "failed", error);
+            throw error;
+          }
         }
       }
     }
