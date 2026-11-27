@@ -3,8 +3,8 @@
   "project_id": "whatsapps",
   "api": {
     "enabled": true,
-    "schemas": ["public", "graphql_public"],
-    "extra_search_path": ["public", "extensions"],
+    "schemas": ["public", "graphql_public", "wa_private"],
+    "extra_search_path": ["public", "extensions", "wa_private"],
     "max_rows": 1000
   },
   "db": {
