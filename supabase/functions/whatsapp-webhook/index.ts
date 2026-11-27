@@ -155,7 +155,7 @@ async function processStatus(
   if (typeof status.id !== "string" || typeof status.status !== "string") return;
   if (!["sent", "delivered", "read", "failed"].includes(status.status)) return;
 
-  const { error } = await admin.rpc("apply_message_delivery_status", {
+  const { data, error } = await admin.rpc("apply_message_delivery_status", {
     p_meta_message_id: status.id,
     p_status: status.status,
     p_meta_event_at: unixTimestamp(status.timestamp),
@@ -163,6 +163,11 @@ async function processStatus(
   });
 
   if (error) throw error;
+  if (data !== true) {
+    // Meta may deliver a status before the send response has persisted wamid.
+    // Return 5xx so Meta retries after the message row is updated.
+    throw new Error("Outbound message is not available for this status yet");
+  }
 }
 
 Deno.serve(async (request: Request) => {
@@ -218,7 +223,7 @@ Deno.serve(async (request: Request) => {
           const eventKey = eventKeyForMessage(message);
           if (!eventKey) continue;
 
-          const shouldProcess = await storeEvent(admin, eventKey, "message.inbound", message, unixTimestamp(message.timestamp) ?? entryTimestamp);
+          const shouldProcess = await storeEvent(admin, eventKey, "message.inbound", message, unixTimestamp(message.timestamp));
           if (!shouldProcess) continue;
           try {
             await processInbound(admin, message, contacts);
@@ -235,7 +240,7 @@ Deno.serve(async (request: Request) => {
           const eventKey = eventKeyForStatus(status);
           if (!eventKey) continue;
 
-          const shouldProcess = await storeEvent(admin, eventKey, "message.status", status, unixTimestamp(status.timestamp) ?? entryTimestamp);
+          const shouldProcess = await storeEvent(admin, eventKey, "message.status", status, unixTimestamp(status.timestamp));
           if (!shouldProcess) continue;
           try {
             await processStatus(admin, status);
