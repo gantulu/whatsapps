@@ -120,12 +120,21 @@ Deno.serve(async (request: Request) => {
   }
 
   const accessToken = Deno.env.get("META_ACCESS_TOKEN");
-  const phoneNumberId = Deno.env.get("META_PHONE_NUMBER_ID");
+  const admin = supabaseAdmin();
+  const { data: settings, error: settingsError } = await admin
+    .from("wa_settings")
+    .select("phone_number_id")
+    .eq("id", 1)
+    .maybeSingle();
+  if (settingsError) {
+    console.error("WhatsApp settings lookup failed", { request_id: requestId, error: settingsError.message });
+    return jsonError(request, 500, "DATABASE_ERROR", "Could not load WhatsApp settings");
+  }
+
+  const phoneNumberId = settings?.phone_number_id ?? Deno.env.get("META_PHONE_NUMBER_ID");
   if (!accessToken || !phoneNumberId) {
     return jsonError(request, 503, "WHATSAPP_NOT_CONFIGURED", "WhatsApp Cloud API credentials are not configured");
   }
-
-  const admin = supabaseAdmin();
   const messagePayload = body.payload as Record<string, unknown>;
 
   const { data: contact, error: contactError } = await admin
