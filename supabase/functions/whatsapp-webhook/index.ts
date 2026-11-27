@@ -101,13 +101,15 @@ async function markEvent(
   status: "processed" | "failed",
   error?: unknown,
 ): Promise<void> {
-  await admin.from("wa_webhook_events").update({
+  const { error: updateError } = await admin.from("wa_webhook_events").update({
     processing_status: status,
     processing_error: status === "failed"
       ? { message: error instanceof Error ? error.message : "Webhook event processing failed" }
       : null,
     processed_at: status === "processed" ? new Date().toISOString() : null,
   }).eq("event_key", eventKey);
+
+  if (updateError) throw updateError;
 }
 
 async function processInbound(
@@ -124,9 +126,12 @@ async function processInbound(
   const profile = asObject(matchingContact?.profile);
   const profileName = typeof profile?.name === "string" ? profile.name : null;
 
+  const contactPayload: JsonObject = { wa_id: waId };
+  if (profileName !== null) contactPayload.profile_name = profileName;
+
   const { data: contact, error: contactError } = await admin
     .from("wa_contact")
-    .upsert({ wa_id: waId, profile_name: profileName }, { onConflict: "wa_id" })
+    .upsert(contactPayload, { onConflict: "wa_id" })
     .select("id")
     .single();
   if (contactError || !contact) throw contactError ?? new Error("Contact upsert failed");
