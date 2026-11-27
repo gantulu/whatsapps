@@ -108,11 +108,14 @@ alter table wa_private.wa_messages enable row level security;
 revoke all on all tables in schema wa_private from public, anon, authenticated;
 grant select, insert, update, delete on all tables in schema wa_private to service_role;
 grant usage, select on all sequences in schema wa_private to service_role;
+revoke all on all functions in schema wa_private from public, anon, authenticated;
 grant execute on all functions in schema wa_private to service_role;
 
 alter default privileges in schema wa_private
   revoke all on tables from public, anon, authenticated;
 alter default privileges in schema wa_private
   grant select, insert, update, delete on tables to service_role;
+alter default privileges in schema wa_private
+  revoke execute on functions from public;
 alter default privileges in schema wa_private
   grant execute on functions to service_role;
