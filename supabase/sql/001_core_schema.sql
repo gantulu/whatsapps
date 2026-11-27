@@ -53,9 +53,9 @@ create table if not exists wa_private.wa_messages (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   constraint wa_messages_direction_status_check check (
-    (direction = 'inbound' and processing_status in ('received', 'processed', 'failed') and delivery_status is null)
+    (direction = 'inbound' and processing_status is not null and processing_status in ('received', 'processed', 'failed') and delivery_status is null)
     or
-    (direction = 'outbound' and delivery_status in ('pending', 'sent', 'delivered', 'read', 'failed') and processing_status is null)
+    (direction = 'outbound' and delivery_status is not null and delivery_status in ('pending', 'sent', 'delivered', 'read', 'failed') and processing_status is null)
   )
 );
 
