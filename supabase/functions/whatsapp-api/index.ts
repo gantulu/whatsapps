@@ -90,41 +90,41 @@ Deno.serve(async (request: Request) => {
   const requestId = getRequestId(request);
 
   if (request.method !== "POST") {
-    return jsonError(request, 405, "METHOD_NOT_ALLOWED", "Only POST is supported");
+    return jsonError(request, 405, "METHOD_NOT_ALLOWED", "Only POST is supported", [], requestId);
   }
 
   const expectedToken = Deno.env.get("USER_ACCESS_TOKEN");
   const suppliedToken = readBearerToken(request);
   if (!expectedToken || !suppliedToken || !constantTimeEqual(suppliedToken, expectedToken)) {
-    return jsonError(request, 401, "UNAUTHORIZED", "A valid API access token is required");
+    return jsonError(request, 401, "UNAUTHORIZED", "A valid API access token is required", [], requestId);
   }
 
   const url = new URL(request.url);
   if (!url.pathname.endsWith("/api/v1/messages")) {
-    return jsonError(request, 404, "NOT_FOUND", "Endpoint not found");
+    return jsonError(request, 404, "NOT_FOUND", "Endpoint not found", [], requestId);
   }
 
   let body: SendMessageRequest;
   try {
     body = await request.json();
   } catch {
-    return jsonError(request, 400, "INVALID_JSON", "Request body must be valid JSON");
+    return jsonError(request, 400, "INVALID_JSON", "Request body must be valid JSON", [], requestId);
   }
 
   const to = typeof body.to === "string" ? body.to.trim() : "";
   const messageType = typeof body.message_type === "string" ? body.message_type : "";
   if (!to || to.length > 256) {
-    return jsonError(request, 422, "VALIDATION_ERROR", "to is required and must be a valid WhatsApp recipient identifier");
+    return jsonError(request, 422, "VALIDATION_ERROR", "to is required and must be a valid WhatsApp recipient identifier", [], requestId);
   }
   if (!ALLOWED_MESSAGE_TYPES.has(messageType)) {
-    return jsonError(request, 422, "VALIDATION_ERROR", "message_type must be text, image, audio, video, or document");
+    return jsonError(request, 422, "VALIDATION_ERROR", "message_type must be text, image, audio, video, or document", [], requestId);
   }
 
   const payloadError = validatePayload(messageType, body.payload);
   if (payloadError) {
     return jsonError(request, 422, "VALIDATION_ERROR", "Request validation failed", [
       { field: "payload", message: payloadError },
-    ]);
+    ], requestId);
   }
 
   const accessToken = Deno.env.get("META_ACCESS_TOKEN");
@@ -136,12 +136,12 @@ Deno.serve(async (request: Request) => {
     .maybeSingle();
   if (settingsError) {
     console.error("WhatsApp settings lookup failed", { request_id: requestId, error: settingsError.message });
-    return jsonError(request, 500, "DATABASE_ERROR", "Could not load WhatsApp settings");
+    return jsonError(request, 500, "DATABASE_ERROR", "Could not load WhatsApp settings", [], requestId);
   }
 
   const phoneNumberId = settings?.phone_number_id ?? Deno.env.get("META_PHONE_NUMBER_ID");
   if (!accessToken || !phoneNumberId) {
-    return jsonError(request, 503, "WHATSAPP_NOT_CONFIGURED", "WhatsApp Cloud API credentials are not configured");
+    return jsonError(request, 503, "WHATSAPP_NOT_CONFIGURED", "WhatsApp Cloud API credentials are not configured", [], requestId);
   }
   const messagePayload = body.payload as Record<string, unknown>;
 
@@ -153,7 +153,7 @@ Deno.serve(async (request: Request) => {
 
   if (contactError || !contact) {
     console.error("Contact upsert failed", { request_id: requestId, error: contactError?.message });
-    return jsonError(request, 500, "DATABASE_ERROR", "Could not prepare message recipient");
+    return jsonError(request, 500, "DATABASE_ERROR", "Could not prepare message recipient", [], requestId);
   }
 
   const { data: message, error: insertError } = await admin
@@ -170,7 +170,7 @@ Deno.serve(async (request: Request) => {
 
   if (insertError || !message) {
     console.error("Message insert failed", { request_id: requestId, error: insertError?.message });
-    return jsonError(request, 500, "DATABASE_ERROR", "Could not create outgoing message");
+    return jsonError(request, 500, "DATABASE_ERROR", "Could not create outgoing message", [], requestId);
   }
 
   let metaResponse: Response;
@@ -195,7 +195,7 @@ Deno.serve(async (request: Request) => {
       delivery_error: { message: error instanceof Error ? error.message : "Meta request failed" },
     }).eq("id", message.id);
 
-    return jsonError(request, 502, "META_API_UNAVAILABLE", "Could not reach Meta WhatsApp Cloud API");
+    return jsonError(request, 502, "META_API_UNAVAILABLE", "Could not reach Meta WhatsApp Cloud API", [], requestId);
   }
 
   if (!metaResponse.ok) {
@@ -206,7 +206,7 @@ Deno.serve(async (request: Request) => {
 
     return jsonError(request, 502, "META_API_ERROR", "Meta rejected the WhatsApp message", [
       { provider_response: metaResult },
-    ]);
+    ], requestId);
   }
 
   const messages = Array.isArray(metaResult.messages) ? metaResult.messages : [];
