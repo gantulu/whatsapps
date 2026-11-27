@@ -65,7 +65,7 @@ Content-Type: application/json
 }
 ```
 
-Media request payloads use the Meta media object under the matching key, for example:
+Media sends currently accept an existing Meta media ID or an HTTPS media link. The private Storage bucket is provisioned by the SQL source, but a first-party media upload/download endpoint is not included in this MVP slice. Media request payloads use the Meta media object under the matching key, for example:
 
 ```json
 {
