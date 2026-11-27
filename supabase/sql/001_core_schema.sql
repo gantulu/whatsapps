@@ -18,6 +18,10 @@ create table if not exists wa_private.wa_settings (
   updated_at timestamptz not null default now()
 );
 
+insert into wa_private.wa_settings (id)
+values (1)
+on conflict (id) do nothing;
+
 create table if not exists wa_private.wa_contact (
   id uuid primary key default gen_random_uuid(),
   wa_id text not null unique,
