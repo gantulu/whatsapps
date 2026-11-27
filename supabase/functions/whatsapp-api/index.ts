@@ -51,6 +51,14 @@ function validatePayload(messageType: string, payload: unknown): string | null {
   if (typeof mediaObject.id !== "string" && typeof mediaObject.link !== "string") {
     return `payload.${messageType}.id or payload.${messageType}.link is required`;
   }
+  if (typeof mediaObject.link === "string") {
+    try {
+      const mediaUrl = new URL(mediaObject.link);
+      if (mediaUrl.protocol !== "https:") return `payload.${messageType}.link must use HTTPS`;
+    } catch {
+      return `payload.${messageType}.link must be a valid HTTPS URL`;
+    }
+  }
 
   return null;
 }
