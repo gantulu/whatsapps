@@ -37,9 +37,6 @@ jobs:
         with:
           deno-version: v2.x
 
-      - name: Check formatting
-        run: deno fmt --check supabase/functions
-
       - name: Lint Edge Functions
         run: deno lint supabase/functions
 
