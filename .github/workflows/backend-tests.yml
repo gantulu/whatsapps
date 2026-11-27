@@ -1,0 +1,54 @@
+name: Backend Tests
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "supabase/**"
+      - ".github/workflows/backend-tests.yml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "supabase/**"
+      - ".github/workflows/backend-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backend-tests-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  deno:
+    name: Deno backend checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
+      - name: Check formatting
+        run: deno fmt --check supabase/functions
+
+      - name: Lint Edge Functions
+        run: deno lint supabase/functions
+
+      - name: Type-check Edge Functions
+        run: |
+          deno check \
+            supabase/functions/_shared/http.ts \
+            supabase/functions/whatsapp-api/index.ts \
+            supabase/functions/whatsapp-webhook/index.ts
+
+      - name: Run backend unit tests
+        run: deno test --allow-env supabase/functions
